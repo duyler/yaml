@@ -37,8 +37,11 @@ final class Composer
     private int $maxDepth = 256;
     private int $composeDepth = 0;
     private int $mergeDepth = 0;
+    private int $mergeDepthFrontier = 0;
     /** @var array<string, array{value: null|bool|int|float|string|array<array-key, mixed>|TaggedValue, height: int}> */
     private array $composedAnchorValues = [];
+    /** @var array<string, array{value: array<array-key, mixed>, height: int, unfold: int}> */
+    private array $mergeComposedAnchorValues = [];
 
     public function __construct(
         private readonly ScalarResolver $scalarResolver,
@@ -52,9 +55,11 @@ final class Composer
     {
         $this->anchorRegistry->reset($context->limits->maxAliases);
         $this->composedAnchorValues = [];
+        $this->mergeComposedAnchorValues = [];
         $this->maxDepth = $context->limits->maxDepth;
         $this->composeDepth = 0;
         $this->mergeDepth = 0;
+        $this->mergeDepthFrontier = 0;
 
         return $this->composeNode($document->root, $context->file);
     }
@@ -301,6 +306,9 @@ final class Composer
     private function mergeSourceEntries(Node $source, ?string $file): array
     {
         $this->mergeDepth++;
+        if ($this->mergeDepth > $this->mergeDepthFrontier) {
+            $this->mergeDepthFrontier = $this->mergeDepth;
+        }
         if ($this->mergeDepth > $this->maxDepth) {
             throw new DepthLimitExceededException(
                 message: 'Maximum merge unfolding depth exceeded',
@@ -327,10 +335,11 @@ final class Composer
                 );
             }
 
-            return $this->composeMapping($resolvedNode, $file);
+            return $this->composeMergeSource($source->name, $resolvedNode, $source->position, $file);
         }
         if ($source instanceof SequenceNode) {
             $combined = [];
+            $mergedAnchors = [];
             foreach ($source->items as $item) {
                 if (!$item instanceof AliasNode) {
                     throw new MergeSourceException(
@@ -347,7 +356,11 @@ final class Composer
                         column: $item->position->column,
                     );
                 }
-                $composed = $this->composeMapping($resolvedNode, $file);
+                $composed = $this->composeMergeSource($item->name, $resolvedNode, $item->position, $file);
+                if (array_key_exists($item->name, $mergedAnchors)) {
+                    continue;
+                }
+                $mergedAnchors[$item->name] = true;
                 /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $value */
                 foreach ($composed as $key => $value) {
                     if (!array_key_exists($key, $combined)) {
@@ -364,6 +377,46 @@ final class Composer
             lineNumber: $source->position->line,
             column: $source->position->column,
         );
+    }
+
+    private function composeMergeSource(string $anchor, MappingNode $node, Position $position, ?string $file): array
+    {
+        if (array_key_exists($anchor, $this->mergeComposedAnchorValues)) {
+            $cached = $this->mergeComposedAnchorValues[$anchor];
+            if ($this->mergeDepth + $cached['unfold'] > $this->maxDepth) {
+                throw new DepthLimitExceededException(
+                    message: 'Maximum merge unfolding depth exceeded',
+                    lineNumber: $position->line,
+                    column: $position->column,
+                );
+            }
+            if ($this->composeDepth + $cached['height'] - 1 > $this->maxDepth) {
+                throw new DepthLimitExceededException(
+                    message: 'Maximum node depth exceeded',
+                    lineNumber: $position->line,
+                    column: $position->column,
+                );
+            }
+            if ($this->mergeDepth + $cached['unfold'] > $this->mergeDepthFrontier) {
+                $this->mergeDepthFrontier = $this->mergeDepth + $cached['unfold'];
+            }
+
+            return $cached['value'];
+        }
+        $frontierBefore = $this->mergeDepthFrontier;
+        $this->mergeDepthFrontier = $this->mergeDepth;
+        $composed = $this->composeMapping($node, $file);
+        $unfold = $this->mergeDepthFrontier - $this->mergeDepth;
+        if ($this->mergeDepthFrontier < $frontierBefore) {
+            $this->mergeDepthFrontier = $frontierBefore;
+        }
+        $this->mergeComposedAnchorValues[$anchor] = [
+            'value' => $composed,
+            'height' => $this->valueHeight($composed),
+            'unfold' => $unfold,
+        ];
+
+        return $composed;
     }
 
     /**
