@@ -12,9 +12,11 @@ use function in_array;
 use function ltrim;
 use function min;
 use function rtrim;
+use function str_contains;
 use function strcspn;
 use function strlen;
 use function strspn;
+use function strtr;
 use function substr;
 
 final class Scanner
@@ -37,8 +39,8 @@ final class Scanner
     /** @return list<Token> */
     public function scan(string $input): array
     {
-        $this->input = $input;
-        $this->length = strlen($input);
+        $this->input = $this->normalizeLineBreaks($input);
+        $this->length = strlen($this->input);
         $this->offset = 0;
         $this->line = 1;
         $this->lineStart = 0;
@@ -90,6 +92,15 @@ final class Scanner
         }
 
         return $tokens;
+    }
+
+    private function normalizeLineBreaks(string $input): string
+    {
+        if (!str_contains($input, "\r")) {
+            return $input;
+        }
+
+        return strtr($input, ["\r\n" => "\n", "\r" => "\n"]);
     }
 
     private function scanToken(string $character): ?Token
@@ -287,7 +298,7 @@ final class Scanner
         while (true) {
             $jump = strcspn($this->input, "'\n", $this->offset);
             if ($jump > 0) {
-                $segment = rtrim(substr($this->input, $this->offset, $jump), "\r");
+                $segment = substr($this->input, $this->offset, $jump);
                 $this->assertNoControlChars($segment, $this->offset);
                 $raw .= $segment;
                 $this->offset += $jump;
@@ -320,7 +331,7 @@ final class Scanner
         while (true) {
             $jump = strcspn($this->input, "\\\n\"", $this->offset);
             if ($jump > 0) {
-                $segment = rtrim(substr($this->input, $this->offset, $jump), "\r");
+                $segment = substr($this->input, $this->offset, $jump);
                 $this->assertNoControlChars($segment, $this->offset);
                 $raw .= $segment;
                 $this->offset += $jump;
@@ -468,7 +479,7 @@ final class Scanner
         while ($this->offset < $this->length) {
             $jump = strcspn($this->input, self::PLAIN_STOP_CHARS, $this->offset);
             if ($jump > 0) {
-                $segment = rtrim(substr($this->input, $this->offset, $jump), "\r");
+                $segment = substr($this->input, $this->offset, $jump);
                 $this->assertNoControlChars($segment, $this->offset);
                 $raw .= $segment;
                 $this->offset += $jump;
@@ -481,7 +492,7 @@ final class Scanner
                 if ($this->advancePlainContinuation($raw)) {
                     continue;
                 }
-                $raw = rtrim($raw, " \t\r");
+                $raw = rtrim($raw, " \t");
                 break;
             }
             if ("#" === $character && $this->isBlankPreceded($raw)) {
@@ -518,7 +529,7 @@ final class Scanner
 
         return new Token(
             type: TokenType::Scalar,
-            value: rtrim($raw, " \t\r"),
+            value: rtrim($raw, " \t"),
             position: $position,
             style: ScalarStyle::Plain,
         );
@@ -539,9 +550,6 @@ final class Scanner
             }
             $lineEnd = strcspn($this->input, "\n", $lookOffset);
             $lineText = substr($this->input, $lookOffset, $lineEnd);
-            if (str_ends_with($lineText, "\r")) {
-                $lineText = substr($lineText, 0, -1);
-            }
             $content = ltrim($lineText, " ");
             $leading = strlen($lineText) - strlen($content);
             if ("" !== $content && "\t" === $content[0]) {
@@ -577,7 +585,7 @@ final class Scanner
                 return false;
             }
             $fold = '' === $breaks ? " " : $breaks;
-            $raw = rtrim($raw, " \t\r");
+            $raw = rtrim($raw, " \t");
             $raw .= $fold;
             $this->offset = $lookOffset + $leading;
             $this->line = $lookLine;
