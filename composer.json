@@ -13,6 +13,10 @@
             "email": "mail@milinsky.ru"
         }
     ],
+    "support": {
+        "issues": "https://github.com/duyler/yaml/issues",
+        "source": "https://github.com/duyler/yaml"
+    },
     "require": {
         "php": "8.4 - 8.5"
     },
@@ -38,7 +42,5 @@
         "allow-plugins": {
             "infection/extension-installer": true
         }
-    },
-    "minimum-stability": "dev",
-    "prefer-stable": true
+    }
 }

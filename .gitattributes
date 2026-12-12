@@ -5,3 +5,8 @@
 /*.lock  export-ignore
 /*.dist  export-ignore
 /fixtures export-ignore
+/Makefile export-ignore
+/rector.php export-ignore
+/sonar-project.properties export-ignore
+/scripts export-ignore
+/AGENTS.md export-ignore
