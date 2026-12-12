@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 use const INF;
+use const PHP_INT_MAX;
 
 class ScalarResolverTest extends TestCase
 {
@@ -58,6 +59,14 @@ class ScalarResolverTest extends TestCase
             'int_hexadecimal' => ['0xFF', 255],
             'int_hexadecimal_lower_digits' => ['0xff', 255],
             'int_hexadecimal_zero' => ['0x0', 0],
+            'int_hex_boundary_max_is_int' => ['0x7FFFFFFFFFFFFFFF', PHP_INT_MAX],
+            'int_plus_fifteen_is_int' => ['+15', 15],
+            'int_negative_zero_is_int_zero' => ['-0', 0],
+            'int_decimal_huge_positive_is_string' => ['99999999999999999999', '99999999999999999999'],
+            'int_decimal_huge_negative_keeps_sign' => ['-99999999999999999999', '-99999999999999999999'],
+            'int_octal_overflow_is_raw_string' => ['0o2000000000000000000000', '0o2000000000000000000000'],
+            'int_hex_overflow_is_raw_string' => ['0xFFFFFFFFFFFFFFFFFFFF', '0xFFFFFFFFFFFFFFFFFFFF'],
+            'binary_form_is_string' => ['0b101', '0b101'],
             'float_fraction' => ['0.5', 0.5],
             'float_negative' => ['-0.5', -0.5],
             'float_leading_dot' => ['.5', 0.5],
@@ -164,6 +173,8 @@ class ScalarResolverTest extends TestCase
             'escape_non_breaking_space' => ['"\\_"', "\xC2\xA0"],
             'escape_line_separator' => ['"\\L"', "\xE2\x80\xA8"],
             'escape_paragraph_separator' => ['"\\P"', "\xE2\x80\xA9"],
+            'escaped_slash' => ['"a \\/ b"', 'a / b'],
+            'escaped_slash_composite' => ['"a\\/b\\n\\tc"', "a/b\n\tc"],
             'escape_hex_byte' => ['"\\x41"', 'A'],
             'escape_hex_byte_lowercase_hex' => ['"\\x4a"', 'J'],
             'escape_unicode_bmp' => ['"\\u0041"', 'A'],

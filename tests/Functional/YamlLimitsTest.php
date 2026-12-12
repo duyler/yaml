@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Duyler\Yaml\Test\Functional;
 
+use Duyler\Yaml\Contract\TagHandlerInterface;
 use Duyler\Yaml\Exception\AliasCycleException;
 use Duyler\Yaml\Exception\AliasLimitExceededException;
 use Duyler\Yaml\Exception\DepthLimitExceededException;
+use Duyler\Yaml\Exception\HandlerResultLimitExceededException;
 use Duyler\Yaml\ParseConfig;
+use Duyler\Yaml\TaggedValue;
 use Duyler\Yaml\Yaml;
 use PHPUnit\Framework\Attributes\Test;
 
 use PHPUnit\Framework\TestCase;
 
+use function array_fill;
 use function implode;
+use function microtime;
 
 use function str_repeat;
 
@@ -256,6 +261,183 @@ class YamlLimitsTest extends TestCase
             self::fail(DepthLimitExceededException::class . ' expected');
         } catch (DepthLimitExceededException $exception) {
             self::assertSame(257, $exception->lineNumber);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
+    public function alias_chain_b2_l32_parses_within_budget(): void
+    {
+        $lines = ['n1: &n1 [x]'];
+        for ($i = 2; $i <= 32; $i++) {
+            $lines[] = 'n' . $i . ': &n' . $i . ' [*n' . ($i - 1) . ', *n' . ($i - 1) . ']';
+        }
+        $lines[] = 'end: *n32';
+        $input = implode("\n", $lines);
+
+        $start = microtime(true);
+        $result = Yaml::parse($input);
+        $elapsed = microtime(true) - $start;
+
+        $leaf = $result['end'];
+        for ($i = 0; $i < 31; $i++) {
+            $leaf = $leaf[1];
+        }
+        self::assertSame(['x'], $leaf);
+        self::assertLessThan(1.0, $elapsed);
+    }
+
+    #[Test]
+    public function billion_laughs_9x9_parses_within_budget(): void
+    {
+        $lines = ['a1: &a1 [' . str_repeat('0, ', 8) . '0]'];
+        for ($i = 2; $i <= 9; $i++) {
+            $lines[] = 'a' . $i . ': &a' . $i . ' [' . str_repeat('*a' . ($i - 1) . ', ', 8) . '*a' . ($i - 1) . ']';
+        }
+        $lines[] = 'end: *a9';
+        $input = implode("\n", $lines);
+
+        $start = microtime(true);
+        $result = Yaml::parse($input);
+        $elapsed = microtime(true) - $start;
+
+        self::assertCount(9, $result['a9']);
+        self::assertSame($result['a8'], $result['a9'][0]);
+        self::assertSame(0, $result['end'][0][0][0][0][0][0][0][0][0]);
+        self::assertLessThan(1.0, $elapsed);
+    }
+
+    #[Test]
+    public function alternating_merge_chain_parses_within_budget(): void
+    {
+        $pairs = 24;
+        $lines = ['m1: &m1 {k: 0}'];
+        $previous = 'm1';
+        for ($i = 1; $i <= $pairs; $i++) {
+            $lines[] = 'v' . $i . ': &v' . $i . ' {a: *' . $previous . ', b: *' . $previous . '}';
+            $previous = 'm' . ($i + 1);
+            $lines[] = $previous . ': &' . $previous . ' {<<: *v' . $i . '}';
+        }
+        $lines[] = 'end: *' . $previous;
+        $input = implode("\n", $lines);
+
+        $start = microtime(true);
+        $result = Yaml::parse($input);
+        $elapsed = microtime(true) - $start;
+
+        $leaf = $result['end'];
+        for ($i = 0; $i < $pairs; $i++) {
+            $leaf = $leaf['a'];
+        }
+        self::assertSame(0, $leaf['k']);
+        self::assertLessThan(2.0, $elapsed);
+    }
+
+    #[Test]
+    public function identity_handler_chain_throws_traversal_limit_within_budget(): void
+    {
+        $handler = new class implements TagHandlerInterface {
+            public function resolve(TaggedValue $value): mixed
+            {
+                return $value->value;
+            }
+        };
+        $config = new ParseConfig(tagHandlers: ['!id' => $handler]);
+        $lines = ['n1: &n1 !id [x]'];
+        for ($i = 2; $i <= 64; $i++) {
+            $lines[] = 'n' . $i . ': &n' . $i . ' !id [*n' . ($i - 1) . ', *n' . ($i - 1) . ']';
+        }
+        $lines[] = 'end: *n64';
+        $input = implode("\n", $lines);
+
+        $start = microtime(true);
+        $this->expectException(HandlerResultLimitExceededException::class);
+
+        try {
+            Yaml::parse($input, $config);
+            self::fail(HandlerResultLimitExceededException::class . ' expected');
+        } catch (HandlerResultLimitExceededException $exception) {
+            $elapsed = microtime(true) - $start;
+            self::assertStringContainsString('!id', $exception->getMessage());
+            self::assertLessThan(5.0, $elapsed);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
+    public function pass_through_handler_chain_throws_traversal_limit_within_budget(): void
+    {
+        $handler = new class implements TagHandlerInterface {
+            public function resolve(TaggedValue $value): mixed
+            {
+                return $value;
+            }
+        };
+        $config = new ParseConfig(tagHandlers: ['!keep' => $handler]);
+        $lines = ['n1: &n1 !keep [x]'];
+        for ($i = 2; $i <= 64; $i++) {
+            $lines[] = 'n' . $i . ': &n' . $i . ' !keep [*n' . ($i - 1) . ', *n' . ($i - 1) . ']';
+        }
+        $lines[] = 'end: *n64';
+        $input = implode("\n", $lines);
+
+        $start = microtime(true);
+        $this->expectException(HandlerResultLimitExceededException::class);
+
+        try {
+            Yaml::parse($input, $config);
+            self::fail(HandlerResultLimitExceededException::class . ' expected');
+        } catch (HandlerResultLimitExceededException $exception) {
+            $elapsed = microtime(true) - $start;
+            self::assertStringContainsString('!keep', $exception->getMessage());
+            self::assertLessThan(5.0, $elapsed);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
+    public function handler_result_at_exact_visit_limit_parses_within_budget(): void
+    {
+        $handler = new class implements TagHandlerInterface {
+            public function resolve(TaggedValue $value): mixed
+            {
+                return array_fill(0, 1_048_575, 0);
+            }
+        };
+        $config = new ParseConfig(tagHandlers: ['!fill' => $handler]);
+
+        $start = microtime(true);
+        $result = Yaml::parse('a: !fill 0', $config);
+        $elapsed = microtime(true) - $start;
+
+        self::assertCount(1_048_575, $result['a']);
+        self::assertLessThan(1.0, $elapsed);
+    }
+
+    #[Test]
+    public function handler_result_over_visit_limit_throws_within_budget(): void
+    {
+        $handler = new class implements TagHandlerInterface {
+            public function resolve(TaggedValue $value): mixed
+            {
+                return array_fill(0, 1_048_576, 0);
+            }
+        };
+        $config = new ParseConfig(tagHandlers: ['!fill' => $handler]);
+
+        $start = microtime(true);
+        $this->expectException(HandlerResultLimitExceededException::class);
+
+        try {
+            Yaml::parse('a: !fill 0', $config);
+            self::fail(HandlerResultLimitExceededException::class . ' expected');
+        } catch (HandlerResultLimitExceededException $exception) {
+            $elapsed = microtime(true) - $start;
+            self::assertStringContainsString('!fill', $exception->getMessage());
+            self::assertLessThan(1.0, $elapsed);
 
             throw $exception;
         }
