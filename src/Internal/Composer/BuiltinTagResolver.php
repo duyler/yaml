@@ -9,31 +9,23 @@ use Duyler\Yaml\Exception\UnsupportedTagException;
 use Duyler\Yaml\Internal\Scanner\Position;
 
 use function base64_decode;
-use function filter_var;
 use function in_array;
 use function is_string;
-use function octdec;
 use function preg_match;
 use function sprintf;
 use function str_replace;
 use function strlen;
 use function strval;
-use function substr;
-use function hexdec;
 
 use function is_bool;
 use function is_float;
 use function is_int;
 
-use const FILTER_VALIDATE_INT;
 use const INF;
 use const NAN;
 
 final class BuiltinTagResolver
 {
-    private const string INT_DECIMAL_PATTERN = CoreSchemaPatterns::INT_DECIMAL_PATTERN;
-    private const string INT_OCTAL_PATTERN = CoreSchemaPatterns::INT_OCTAL_PATTERN;
-    private const string INT_HEX_PATTERN = CoreSchemaPatterns::INT_HEX_PATTERN;
     private const string FLOAT_PATTERN = CoreSchemaPatterns::FLOAT_PATTERN;
     private const string INF_PATTERN = CoreSchemaPatterns::INF_PATTERN;
     private const string NAN_PATTERN = CoreSchemaPatterns::NAN_PATTERN;
@@ -95,29 +87,10 @@ final class BuiltinTagResolver
             return $value;
         }
         if (is_string($value)) {
-            if (preg_match(self::INT_OCTAL_PATTERN, $value) === 1) {
-                $n = octdec(substr($value, 2));
-
-                return is_float($n) ? $value : $n;
-            }
-            if (preg_match(self::INT_HEX_PATTERN, $value) === 1) {
-                $n = $this->hexToNumber(substr($value, 2));
-
-                return is_float($n) ? $value : $n;
-            }
-            if (preg_match(self::INT_DECIMAL_PATTERN, $value) === 1) {
-                $validated = filter_var($value, FILTER_VALIDATE_INT);
-
-                return false === $validated ? $value : $validated;
-            }
+            return CoreIntDecoder::decode($value) ?? throw $this->invalidScalarValue('!!int', $position);
         }
 
         throw $this->invalidScalarValue('!!int', $position);
-    }
-
-    private function hexToNumber(string $hexDigits): int|float
-    {
-        return hexdec($hexDigits);
     }
 
     private function asFloat(string|bool|int|float|null $value, Position $position): float

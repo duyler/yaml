@@ -17,12 +17,8 @@ use function str_repeat;
 use function substr;
 use function chr;
 use function in_array;
-use function octdec;
 use function hexdec;
-use function is_float;
-use function filter_var;
 
-use const FILTER_VALIDATE_INT;
 use const INF;
 use const NAN;
 
@@ -90,24 +86,7 @@ final class ScalarResolver
 
     private function asInt(string $raw): int|string
     {
-        if (preg_match(self::INT_OCTAL_PATTERN, $raw) === 1) {
-            $n = octdec(substr($raw, 2));
-
-            return is_float($n) ? $raw : $n;
-        }
-        if (preg_match(self::INT_HEX_PATTERN, $raw) === 1) {
-            $n = $this->hexToNumber(substr($raw, 2));
-
-            return is_float($n) ? $raw : $n;
-        }
-        $validated = filter_var($raw, FILTER_VALIDATE_INT);
-
-        return false === $validated ? $raw : $validated;
-    }
-
-    private function hexToNumber(string $hexDigits): int|float
-    {
-        return hexdec($hexDigits);
+        return CoreIntDecoder::decode($raw) ?? $raw;
     }
 
     private function isFloat(string $raw): bool
