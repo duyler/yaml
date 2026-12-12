@@ -37,6 +37,8 @@ final class Composer
     private int $maxDepth = 256;
     private int $composeDepth = 0;
     private int $mergeDepth = 0;
+    /** @var array<string, array{value: null|bool|int|float|string|array<array-key, mixed>|TaggedValue, height: int}> */
+    private array $composedAnchorValues = [];
 
     public function __construct(
         private readonly ScalarResolver $scalarResolver,
@@ -49,6 +51,7 @@ final class Composer
     public function compose(DocumentNode $document, ParseContext $context): mixed
     {
         $this->anchorRegistry->reset($context->limits->maxAliases);
+        $this->composedAnchorValues = [];
         $this->maxDepth = $context->limits->maxDepth;
         $this->composeDepth = 0;
         $this->mergeDepth = 0;
@@ -438,8 +441,47 @@ final class Composer
         }
 
         $resolved = $this->anchorRegistry->resolve($node->name, $node->position);
+        if (array_key_exists($node->name, $this->composedAnchorValues)) {
+            $cached = $this->composedAnchorValues[$node->name];
+            if ($this->composeDepth + $cached['height'] > $this->maxDepth) {
+                throw new DepthLimitExceededException(
+                    message: 'Maximum node depth exceeded',
+                    lineNumber: $node->position->line,
+                    column: $node->position->column,
+                );
+            }
 
-        return $this->composeNode($resolved, $file, registerAnchor: false);
+            return $cached['value'];
+        }
+        /** @var null|bool|int|float|string|array<array-key, mixed>|TaggedValue $composed */
+        $composed = $this->composeNode($resolved, $file, registerAnchor: false);
+        $this->composedAnchorValues[$node->name] = [
+            'value' => $composed,
+            'height' => $this->valueHeight($composed),
+        ];
+
+        return $composed;
+    }
+
+    private function valueHeight(mixed $value): int
+    {
+        if (is_array($value)) {
+            $maxChildHeight = 0;
+            /** @var null|bool|int|float|string|array<array-key, mixed>|TaggedValue $child */
+            foreach ($value as $child) {
+                $childHeight = $this->valueHeight($child);
+                if ($childHeight > $maxChildHeight) {
+                    $maxChildHeight = $childHeight;
+                }
+            }
+
+            return 1 + $maxChildHeight;
+        }
+        if ($value instanceof TaggedValue) {
+            return $this->valueHeight($value->value);
+        }
+
+        return 1;
     }
 
     private function ownAnchor(Node $node): ?string
