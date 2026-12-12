@@ -191,6 +191,56 @@ class YamlLimitsTest extends TestCase
     }
 
     #[Test]
+    public function merge_chain_at_exact_unfold_limit_parses(): void
+    {
+        $lines = ['m1: &m1 {k: 0}'];
+        for ($i = 2; $i <= 10; $i++) {
+            $lines[] = "m$i: &m$i {<<: *m" . ($i - 1) . '}';
+        }
+        $lines[] = 'end: {<<: *m10}';
+        $config = new ParseConfig(maxDepth: 10);
+
+        $result = Yaml::parse(implode("\n", $lines), $config);
+
+        self::assertIsArray($result);
+        self::assertSame(['k' => 0], $result['end']);
+    }
+
+    #[Test]
+    public function merge_cache_hit_height_guard_bounds_are_exact(): void
+    {
+        $atLimit = "a: &a {v1: {v2: 0}}\ndeep: {mid: {leaf: {<<: [*a, *a]}}}";
+        $overLimit = "a: &a {v1: {v2: {v3: 0}}}\nshallow: {<<: *a}\ndeep: {mid: {leaf: {<<: *a}}}";
+        $config = new ParseConfig(maxDepth: 6);
+
+        $result = Yaml::parse($atLimit, $config);
+
+        self::assertSame(['v1' => ['v2' => 0]], $result['deep']['mid']['leaf']);
+
+        $this->expectException(DepthLimitExceededException::class);
+
+        Yaml::parse($overLimit, $config);
+    }
+
+    #[Test]
+    public function merge_input_over_both_depth_limits_throws_depth_exception(): void
+    {
+        $lines = [
+            'm1: &m1 {k: 0}',
+            'm2: &m2 {pad: {p1: {p2: 0}}, <<: *m1}',
+        ];
+        for ($i = 3; $i <= 7; $i++) {
+            $lines[] = "m$i: &m$i {<<: *m" . ($i - 1) . '}';
+        }
+        $lines[] = 'end: {deep: {seat: {<<: *m7}}}';
+        $config = new ParseConfig(maxDepth: 6);
+
+        $this->expectException(DepthLimitExceededException::class);
+
+        Yaml::parse(implode("\n", $lines), $config);
+    }
+
+    #[Test]
     public function block_sequence_nesting_depth_above_limit_throws(): void
     {
         $lines = [];
