@@ -32,6 +32,8 @@ use function substr;
  */
 final class Yaml
 {
+    private function __construct() {}
+
     /** @return null|bool|int|float|string|array<array-key, mixed>|TaggedValue */
     public static function parse(string $input, ?ParseConfig $config = null): mixed
     {
@@ -56,6 +58,7 @@ final class Yaml
         return $values;
     }
 
+    /** @return null|bool|int|float|string|array<array-key, mixed>|TaggedValue */
     public static function parseFile(string $filename, ?ParseConfig $config = null): mixed
     {
         $content = self::readFile($filename);
@@ -67,7 +70,7 @@ final class Yaml
         return self::composeDocument($document, $context, $config);
     }
 
-    /** @return list<mixed> */
+    /** @return list<null|bool|int|float|string|array<array-key, mixed>|TaggedValue> */
     public static function parseAllFile(string $filename, ?ParseConfig $config = null): array
     {
         $content = self::readFile($filename);
