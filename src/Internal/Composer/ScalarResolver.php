@@ -17,7 +17,12 @@ use function str_repeat;
 use function substr;
 use function chr;
 use function in_array;
+use function octdec;
+use function hexdec;
+use function is_float;
+use function filter_var;
 
+use const FILTER_VALIDATE_INT;
 use const INF;
 use const NAN;
 
@@ -29,8 +34,8 @@ final class ScalarResolver
     private const string FLOAT_PATTERN = CoreSchemaPatterns::FLOAT_PATTERN;
     private const string INF_PATTERN = CoreSchemaPatterns::INF_PATTERN;
     private const string NAN_PATTERN = CoreSchemaPatterns::NAN_PATTERN;
-    private const string ESCAPE_PATTERN = '/\\\\(?:([0abtnvfre"\\\\N_LP])|x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8}))/';
-    private const string INVALID_ESCAPE_PATTERN = '/\\\\(?:[^0abtnvfre"\\\\N_LPxuU]|x(?![0-9A-Fa-f]{2})|u(?![0-9A-Fa-f]{4})|U(?![0-9A-Fa-f]{8}))/';
+    private const string ESCAPE_PATTERN = '/\\\\(?:([0abtnvfre"\\\\\/N_LP])|x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8}))/';
+    private const string INVALID_ESCAPE_PATTERN = '/\\\\(?:[^0abtnvfre"\\\\\/N_LPxuU]|x(?![0-9A-Fa-f]{2})|u(?![0-9A-Fa-f]{4})|U(?![0-9A-Fa-f]{8}))/';
 
     /** @return string|bool|int|float|null */
     public function resolve(ScalarStyle $style, string $raw, ScalarIndicators $indicators, Position $position): string|bool|int|float|null
@@ -83,16 +88,26 @@ final class ScalarResolver
         return preg_match(self::INT_HEX_PATTERN, $raw) === 1;
     }
 
-    private function asInt(string $raw): int
+    private function asInt(string $raw): int|string
     {
         if (preg_match(self::INT_OCTAL_PATTERN, $raw) === 1) {
-            return (int) octdec(substr($raw, 2));
+            $n = octdec(substr($raw, 2));
+
+            return is_float($n) ? $raw : $n;
         }
         if (preg_match(self::INT_HEX_PATTERN, $raw) === 1) {
-            return (int) hexdec(substr($raw, 2));
-        }
+            $n = $this->hexToNumber(substr($raw, 2));
 
-        return (int) $raw;
+            return is_float($n) ? $raw : $n;
+        }
+        $validated = filter_var($raw, FILTER_VALIDATE_INT);
+
+        return false === $validated ? $raw : $validated;
+    }
+
+    private function hexToNumber(string $hexDigits): int|float
+    {
+        return hexdec($hexDigits);
     }
 
     private function isFloat(string $raw): bool
@@ -169,6 +184,7 @@ final class ScalarResolver
             'r' => "\r",
             'e' => "\x1B",
             '"' => '"',
+            '/' => '/',
             '\\' => '\\',
             'N' => "\xC2\x85",
             '_' => "\xC2\xA0",

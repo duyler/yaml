@@ -7,6 +7,7 @@ namespace Duyler\Yaml\Internal\Composer;
 use Duyler\Yaml\Exception\AnchorNotFoundException;
 use Duyler\Yaml\Exception\DepthLimitExceededException;
 use Duyler\Yaml\Exception\DuplicateKeyException;
+use Duyler\Yaml\Exception\HandlerResultLimitExceededException;
 use Duyler\Yaml\Exception\InvalidKeyTypeException;
 use Duyler\Yaml\Exception\InvalidTagValueException;
 use Duyler\Yaml\Exception\MergeSourceException;
@@ -24,23 +25,26 @@ use Duyler\Yaml\Internal\Parser\ParseContext;
 use Duyler\Yaml\TaggedValue;
 
 use function array_key_exists;
-use function array_pop;
 use function is_array;
 use function is_bool;
 use function is_float;
+use function max;
 use function sprintf;
 use function str_starts_with;
 use function in_array;
 
 final class Composer
 {
+    private const int MAX_HANDLER_RESULT_VISITS = 1_048_576;
+
     private int $maxDepth = 256;
     private int $composeDepth = 0;
     private int $mergeDepth = 0;
     private int $mergeDepthFrontier = 0;
-    /** @var array<string, array{value: null|bool|int|float|string|array<array-key, mixed>|TaggedValue, height: int}> */
+    private int $handlerResultVisits = 0;
+    /** @var array<string, array{value: mixed, height: int}> */
     private array $composedAnchorValues = [];
-    /** @var array<string, array{value: array<array-key, mixed>, height: int, unfold: int}> */
+    /** @var array<string, array{value: array<array-key, mixed>, entryHeights: array<array-key, int>, height: int, unfold: int}> */
     private array $mergeComposedAnchorValues = [];
 
     public function __construct(
@@ -61,10 +65,13 @@ final class Composer
         $this->mergeDepth = 0;
         $this->mergeDepthFrontier = 0;
 
-        return $this->composeNode($document->root, $context->file);
+        return $this->composeNode($document->root, $context->file)['value'];
     }
 
-    private function composeNode(Node $node, ?string $file, bool $registerAnchor = true): mixed
+    /**
+     * @return array{value: mixed, height: int}
+     */
+    private function composeNode(Node $node, ?string $file, bool $registerAnchor = true): array
     {
         $this->composeDepth++;
         if ($this->composeDepth > $this->maxDepth) {
@@ -81,7 +88,10 @@ final class Composer
         }
     }
 
-    private function composeNodeInner(Node $node, ?string $file, bool $registerAnchor): mixed
+    /**
+     * @return array{value: mixed, height: int}
+     */
+    private function composeNodeInner(Node $node, ?string $file, bool $registerAnchor): array
     {
         $anchor = $this->ownAnchor($node);
         $tag = $this->ownTag($node);
@@ -93,16 +103,23 @@ final class Composer
         }
         if ($node instanceof SequenceNode) {
             $items = [];
+            $itemHeights = [];
             foreach ($node->items as $item) {
-                /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $composedItem */
                 $composedItem = $this->composeNode($item, $file);
-                $items[] = $composedItem;
+                /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $itemValue */
+                $itemValue = $composedItem['value'];
+                $items[] = $itemValue;
+                $itemHeights[] = $composedItem['height'];
             }
             $value = $items;
+            $height = 1 + ([] === $itemHeights ? 0 : max($itemHeights));
         } elseif ($node instanceof MappingNode) {
-            $value = $this->composeMapping($node, $file);
+            $composed = $this->composeMapping($node, $file);
+            $value = $composed['value'];
+            $height = $composed['height'];
         } elseif ($node instanceof ScalarNode) {
             $value = $this->resolveScalar($node, $file);
+            $height = 1;
         } else {
             throw new SyntaxException(
                 message: 'Unknown node type',
@@ -111,14 +128,16 @@ final class Composer
             );
         }
         if (null !== $tag) {
+            $composed = $this->applyTag($tag, $node, $value, $height);
             /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $value */
-            $value = $this->applyTag($tag, $node, $value);
+            $value = $composed['value'];
+            $height = $composed['height'];
         }
         if (null !== $anchor) {
             $this->anchorRegistry->complete($anchor);
         }
 
-        return $value;
+        return ['value' => $value, 'height' => $height];
     }
 
     private function ownTag(Node $node): ?string
@@ -132,39 +151,45 @@ final class Composer
 
     /**
      * @param string|bool|int|float|null|array<array-key, mixed> $value
-     * @return string|bool|int|float|null|array<array-key, mixed>|TaggedValue|mixed
+     * @return array{value: mixed, height: int}
      */
-    private function applyTag(string $tag, Node $node, string|bool|int|float|array|null $value): mixed
+    private function applyTag(string $tag, Node $node, string|bool|int|float|array|null $value, int $height): array
     {
         if (str_starts_with($tag, '!')) {
-            return $this->applyLocalTag($tag, $value);
+            return $this->applyLocalTag($tag, $value, $height, $node->position);
         }
 
-        return $this->applyBuiltinTag($tag, $value, $node->position);
+        return $this->applyBuiltinTag($tag, $value, $node->position, $height);
     }
 
     /**
      * @param string|bool|int|float|null|array<array-key, mixed> $value
-     * @return string|bool|int|float|null|array<array-key, mixed>|TaggedValue|mixed
+     * @return array{value: mixed, height: int}
      */
-    private function applyLocalTag(string $tag, string|bool|int|float|array|null $value): mixed
+    private function applyLocalTag(string $tag, string|bool|int|float|array|null $value, int $height, Position $position): array
     {
         $handler = $this->tagHandlers[$tag] ?? null;
         if (null === $handler) {
-            return new TaggedValue(tag: $tag, value: $value);
+            return ['value' => new TaggedValue(tag: $tag, value: $value), 'height' => $height];
         }
+        /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $handlerResult */
+        $handlerResult = $handler->resolve(new TaggedValue(tag: $tag, value: $value));
+        $this->handlerResultVisits = 0;
 
-        return $handler->resolve(new TaggedValue(tag: $tag, value: $value));
+        return [
+            'value' => $handlerResult,
+            'height' => $this->heightOfHandlerResult($handlerResult, $tag, $position),
+        ];
     }
 
     /**
      * @param string|bool|int|float|null|array<array-key, mixed> $value
-     * @return string|bool|int|float|null|array<array-key, mixed>
+     * @return array{value: string|bool|int|float|null|array<array-key, mixed>, height: int}
      */
-    private function applyBuiltinTag(string $tag, string|bool|int|float|array|null $value, Position $position): string|bool|int|float|array|null
+    private function applyBuiltinTag(string $tag, string|bool|int|float|array|null $value, Position $position, int $height): array
     {
         if ('tag:yaml.org,2002:seq' === $tag || 'tag:yaml.org,2002:map' === $tag) {
-            return $this->asCollection($tag, $value, $position);
+            return ['value' => $this->asCollection($tag, $value, $position), 'height' => $height];
         }
         if ('tag:yaml.org,2002:merge' === $tag) {
             throw new InvalidTagValueException(
@@ -189,10 +214,10 @@ final class Composer
                 );
             }
 
-            return $this->builtinTagResolver->resolve($tag, null, $position);
+            return ['value' => $this->builtinTagResolver->resolve($tag, null, $position), 'height' => $height];
         }
 
-        return $this->builtinTagResolver->resolve($tag, $value, $position);
+        return ['value' => $this->builtinTagResolver->resolve($tag, $value, $position), 'height' => $height];
     }
 
     /**
@@ -223,9 +248,13 @@ final class Composer
         );
     }
 
+    /**
+     * @return array{value: array<array-key, mixed>, height: int, entryHeights: array<array-key, int>}
+     */
     private function composeMapping(MappingNode $node, ?string $file): array
     {
         $explicit = [];
+        $entryHeights = [];
         $mergeValueNodes = [];
         foreach ($node->entries as $entry) {
             if ($entry->key instanceof ScalarNode
@@ -256,15 +285,19 @@ final class Composer
                     column: $entry->key->position->column,
                 );
             }
+            $composed = $this->composeNode($entry->value, $file);
             /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $entryValue */
-            $entryValue = $this->composeNode($entry->value, $file);
+            $entryValue = $composed['value'];
             $explicit[$key] = $entryValue;
+            $entryHeights[$key] = $composed['height'];
         }
         if ([] === $mergeValueNodes) {
-            return $explicit;
+            $height = 1 + ([] === $entryHeights ? 0 : max($entryHeights));
+
+            return ['value' => $explicit, 'height' => $height, 'entryHeights' => $entryHeights];
         }
 
-        return $this->mergeSourcesOver($explicit, $mergeValueNodes, $node->position, $file);
+        return $this->mergeSourcesOver($explicit, $entryHeights, $mergeValueNodes, $node->position, $file);
     }
 
     private function isMergeKey(Node $keyNode): bool
@@ -277,31 +310,48 @@ final class Composer
 
     /**
      * @param array<array-key, mixed> $explicit
+     * @param array<array-key, int> $entryHeights
      * @param list<Node> $mergeValueNodes
-     * @return array<array-key, mixed>
+     * @return array{value: array<array-key, mixed>, height: int, entryHeights: array<array-key, int>}
      */
-    private function mergeSourcesOver(array $explicit, array $mergeValueNodes, Position $position, ?string $file): array
+    private function mergeSourcesOver(array $explicit, array $entryHeights, array $mergeValueNodes, Position $position, ?string $file): array
     {
         $combined = [];
+        $combinedEntryHeights = [];
         foreach ($mergeValueNodes as $mergeValueNode) {
+            $source = $this->mergeSourceEntries($mergeValueNode, $file);
+            if ([] === $combined) {
+                $combined = $source['value'];
+                $combinedEntryHeights = $source['entryHeights'];
+                continue;
+            }
             /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $value */
-            foreach ($this->mergeSourceEntries($mergeValueNode, $file) as $key => $value) {
+            foreach ($source['value'] as $key => $value) {
                 if (!array_key_exists($key, $combined)) {
                     $combined[$key] = $value;
+                    $combinedEntryHeights[$key] = $source['entryHeights'][$key];
                 }
             }
         }
         /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $value */
         foreach ($explicit as $key => $value) {
             $combined[$key] = $value;
+            $combinedEntryHeights[$key] = $entryHeights[$key];
         }
-        $this->assertResultDepthWithinLimits($combined, $position);
+        $height = 1 + ([] === $combinedEntryHeights ? 0 : max($combinedEntryHeights));
+        if ($height > $this->maxDepth) {
+            throw new DepthLimitExceededException(
+                message: 'Maximum node depth exceeded',
+                lineNumber: $position->line,
+                column: $position->column,
+            );
+        }
 
-        return $combined;
+        return ['value' => $combined, 'height' => $height, 'entryHeights' => $combinedEntryHeights];
     }
 
     /**
-     * @return array<array-key, mixed>
+     * @return array{value: array<array-key, mixed>, entryHeights: array<array-key, int>}
      */
     private function mergeSourceEntries(Node $source, ?string $file): array
     {
@@ -323,6 +373,9 @@ final class Composer
         }
     }
 
+    /**
+     * @return array{value: array<array-key, mixed>, entryHeights: array<array-key, int>}
+     */
     private function mergeSourceEntriesInner(Node $source, ?string $file): array
     {
         if ($source instanceof AliasNode) {
@@ -338,7 +391,8 @@ final class Composer
             return $this->composeMergeSource($source->name, $resolvedNode, $source->position, $file);
         }
         if ($source instanceof SequenceNode) {
-            $combined = [];
+            $combinedValues = [];
+            $combinedHeights = [];
             $mergedAnchors = [];
             foreach ($source->items as $item) {
                 if (!$item instanceof AliasNode) {
@@ -361,15 +415,21 @@ final class Composer
                     continue;
                 }
                 $mergedAnchors[$item->name] = true;
+                if ([] === $combinedValues) {
+                    $combinedValues = $composed['value'];
+                    $combinedHeights = $composed['entryHeights'];
+                    continue;
+                }
                 /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $value */
-                foreach ($composed as $key => $value) {
-                    if (!array_key_exists($key, $combined)) {
-                        $combined[$key] = $value;
+                foreach ($composed['value'] as $key => $value) {
+                    if (!array_key_exists($key, $combinedValues)) {
+                        $combinedValues[$key] = $value;
+                        $combinedHeights[$key] = $composed['entryHeights'][$key];
                     }
                 }
             }
 
-            return $combined;
+            return ['value' => $combinedValues, 'entryHeights' => $combinedHeights];
         }
 
         throw new MergeSourceException(
@@ -379,6 +439,9 @@ final class Composer
         );
     }
 
+    /**
+     * @return array{value: array<array-key, mixed>, entryHeights: array<array-key, int>}
+     */
     private function composeMergeSource(string $anchor, MappingNode $node, Position $position, ?string $file): array
     {
         if (array_key_exists($anchor, $this->mergeComposedAnchorValues)) {
@@ -401,7 +464,7 @@ final class Composer
                 $this->mergeDepthFrontier = $this->mergeDepth + $cached['unfold'];
             }
 
-            return $cached['value'];
+            return ['value' => $cached['value'], 'entryHeights' => $cached['entryHeights']];
         }
         $frontierBefore = $this->mergeDepthFrontier;
         $this->mergeDepthFrontier = $this->mergeDepth;
@@ -411,38 +474,13 @@ final class Composer
             $this->mergeDepthFrontier = $frontierBefore;
         }
         $this->mergeComposedAnchorValues[$anchor] = [
-            'value' => $composed,
-            'height' => $this->valueHeight($composed),
+            'value' => $composed['value'],
+            'entryHeights' => $composed['entryHeights'],
+            'height' => $composed['height'],
             'unfold' => $unfold,
         ];
 
-        return $composed;
-    }
-
-    /**
-     * @param array<array-key, mixed> $combined
-     */
-    private function assertResultDepthWithinLimits(array $combined, Position $position): void
-    {
-        $maxDepth = $this->maxDepth;
-        /** @var list<array{0: array<array-key, mixed>, 1: int}> $stack */
-        $stack = [[$combined, 1]];
-        while ([] !== $stack) {
-            [$value, $depth] = array_pop($stack);
-            if ($depth > $maxDepth) {
-                throw new DepthLimitExceededException(
-                    message: 'Maximum node depth exceeded',
-                    lineNumber: $position->line,
-                    column: $position->column,
-                );
-            }
-            /** @var string|bool|int|float|null|array<array-key, mixed> $child */
-            foreach ($value as $child) {
-                if (is_array($child)) {
-                    $stack[] = [$child, $depth + 1];
-                }
-            }
-        }
+        return ['value' => $composed['value'], 'entryHeights' => $composed['entryHeights']];
     }
 
     private function phpArrayKey(Node $keyNode, ?string $file): int|string
@@ -454,8 +492,9 @@ final class Composer
                 column: $keyNode->position->column,
             );
         }
+        $composed = $this->composeNode($keyNode, $file);
         /** @var string|bool|int|float|null|array<array-key, mixed>|TaggedValue $key */
-        $key = $this->composeNode($keyNode, $file);
+        $key = $composed['value'];
         if ($key instanceof TaggedValue) {
             throw new InvalidKeyTypeException(
                 message: 'Mapping key cannot be a tagged value',
@@ -483,7 +522,10 @@ final class Composer
         return $key;
     }
 
-    private function resolveAlias(AliasNode $node, ?string $file): mixed
+    /**
+     * @return array{value: mixed, height: int}
+     */
+    private function resolveAlias(AliasNode $node, ?string $file): array
     {
         if (!$this->anchorRegistry->has($node->name)) {
             throw new AnchorNotFoundException(
@@ -504,25 +546,32 @@ final class Composer
                 );
             }
 
-            return $cached['value'];
+            return $cached;
         }
-        /** @var null|bool|int|float|string|array<array-key, mixed>|TaggedValue $composed */
         $composed = $this->composeNode($resolved, $file, registerAnchor: false);
-        $this->composedAnchorValues[$node->name] = [
-            'value' => $composed,
-            'height' => $this->valueHeight($composed),
-        ];
+        $this->composedAnchorValues[$node->name] = $composed;
 
         return $composed;
     }
 
-    private function valueHeight(mixed $value): int
+    private function heightOfHandlerResult(mixed $value, string $tag, Position $position): int
     {
+        if (++$this->handlerResultVisits > self::MAX_HANDLER_RESULT_VISITS) {
+            throw new HandlerResultLimitExceededException(
+                sprintf(
+                    'The "%s" tag handler result exceeds the traversal limit of %d nodes',
+                    $tag,
+                    self::MAX_HANDLER_RESULT_VISITS,
+                ),
+                $position->line,
+                $position->column,
+            );
+        }
         if (is_array($value)) {
             $maxChildHeight = 0;
             /** @var null|bool|int|float|string|array<array-key, mixed>|TaggedValue $child */
             foreach ($value as $child) {
-                $childHeight = $this->valueHeight($child);
+                $childHeight = $this->heightOfHandlerResult($child, $tag, $position);
                 if ($childHeight > $maxChildHeight) {
                     $maxChildHeight = $childHeight;
                 }
@@ -531,7 +580,7 @@ final class Composer
             return 1 + $maxChildHeight;
         }
         if ($value instanceof TaggedValue) {
-            return $this->valueHeight($value->value);
+            return $this->heightOfHandlerResult($value->value, $tag, $position);
         }
 
         return 1;

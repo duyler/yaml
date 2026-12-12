@@ -18,6 +18,11 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Duyler\Yaml\Exception\DepthLimitExceededException;
 
+use function restore_error_handler;
+use function set_error_handler;
+
+use const E_WARNING;
+
 class YamlParseTest extends TestCase
 {
     #[Test]
@@ -57,6 +62,54 @@ class YamlParseTest extends TestCase
             'literal_block' => ["|\n  line1\n  line2", "line1\nline2\n"],
             'folded_block' => [">\n  line1\n  line2", "line1 line2\n"],
         ];
+    }
+
+    #[Test]
+    public function escaped_slash_in_double_quoted_scalar_resolves_to_slash(): void
+    {
+        self::assertSame(['a' => '/'], Yaml::parse('a: "\\/"'));
+    }
+
+    #[Test]
+    #[DataProvider('out_of_range_int_inputs')]
+    public function out_of_range_int_literals_resolve_to_raw_strings(string $input, mixed $expected): void
+    {
+        self::assertSame($expected, Yaml::parse($input));
+    }
+
+    public static function out_of_range_int_inputs(): array
+    {
+        return [
+            'plain_decimal_huge_is_string' => ['n: 99999999999999999999', ['n' => '99999999999999999999']],
+            'plain_decimal_huge_negative_keeps_sign' => ['n: -99999999999999999999', ['n' => '-99999999999999999999']],
+            'plain_hex_overflow_is_raw_string' => ['n: 0xFFFFFFFFFFFFFFFFFFFF', ['n' => '0xFFFFFFFFFFFFFFFFFFFF']],
+            'plain_octal_overflow_is_raw_string' => ['n: 0o2000000000000000000000', ['n' => '0o2000000000000000000000']],
+            'tagged_plain_int_huge_is_string' => ['t: !!int 99999999999999999999', ['t' => '99999999999999999999']],
+            'tagged_quoted_int_huge_is_string' => ["t: !!int '99999999999999999999'", ['t' => '99999999999999999999']],
+        ];
+    }
+
+    #[Test]
+    public function out_of_range_int_literals_resolve_without_php_warnings(): void
+    {
+        $warnings = [];
+        set_error_handler(static function (int $errno, string $errstr) use (&$warnings): bool {
+            $warnings[] = $errstr;
+
+            return true;
+        }, E_WARNING);
+        try {
+            self::assertSame(['n' => '99999999999999999999'], Yaml::parse('n: 99999999999999999999'));
+            self::assertSame(['n' => '-99999999999999999999'], Yaml::parse('n: -99999999999999999999'));
+            self::assertSame(['n' => '0xFFFFFFFFFFFFFFFFFFFF'], Yaml::parse('n: 0xFFFFFFFFFFFFFFFFFFFF'));
+            self::assertSame(['n' => '0o2000000000000000000000'], Yaml::parse('n: 0o2000000000000000000000'));
+            self::assertSame(['t' => '99999999999999999999'], Yaml::parse('t: !!int 99999999999999999999'));
+            self::assertSame(['t' => '99999999999999999999'], Yaml::parse("t: !!int '99999999999999999999'"));
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertSame([], $warnings);
     }
 
     #[Test]

@@ -9,6 +9,7 @@ use Duyler\Yaml\Exception\UnsupportedTagException;
 use Duyler\Yaml\Internal\Scanner\Position;
 
 use function base64_decode;
+use function filter_var;
 use function in_array;
 use function is_string;
 use function octdec;
@@ -24,6 +25,7 @@ use function is_bool;
 use function is_float;
 use function is_int;
 
+use const FILTER_VALIDATE_INT;
 use const INF;
 use const NAN;
 
@@ -87,24 +89,35 @@ final class BuiltinTagResolver
         throw $this->invalidScalarValue('!!bool', $position);
     }
 
-    private function asInt(string|bool|int|float|null $value, Position $position): int
+    private function asInt(string|bool|int|float|null $value, Position $position): int|string
     {
         if (is_int($value)) {
             return $value;
         }
         if (is_string($value)) {
             if (preg_match(self::INT_OCTAL_PATTERN, $value) === 1) {
-                return (int) octdec(substr($value, 2));
+                $n = octdec(substr($value, 2));
+
+                return is_float($n) ? $value : $n;
             }
             if (preg_match(self::INT_HEX_PATTERN, $value) === 1) {
-                return (int) hexdec(substr($value, 2));
+                $n = $this->hexToNumber(substr($value, 2));
+
+                return is_float($n) ? $value : $n;
             }
             if (preg_match(self::INT_DECIMAL_PATTERN, $value) === 1) {
-                return (int) $value;
+                $validated = filter_var($value, FILTER_VALIDATE_INT);
+
+                return false === $validated ? $value : $validated;
             }
         }
 
         throw $this->invalidScalarValue('!!int', $position);
+    }
+
+    private function hexToNumber(string $hexDigits): int|float
+    {
+        return hexdec($hexDigits);
     }
 
     private function asFloat(string|bool|int|float|null $value, Position $position): float

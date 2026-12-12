@@ -12,10 +12,29 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
+use function file_exists;
+use function file_put_contents;
 use function str_replace;
+use function sys_get_temp_dir;
+use function uniqid;
+use function unlink;
 
 class YamlCrlfLineBreaksTest extends TestCase
 {
+    private string $path;
+
+    protected function setUp(): void
+    {
+        $this->path = sys_get_temp_dir() . '/duyler-yaml-' . uniqid() . '.yaml';
+    }
+
+    protected function tearDown(): void
+    {
+        if (file_exists($this->path)) {
+            unlink($this->path);
+        }
+    }
+
     #[Test]
     #[DataProvider('surfaces')]
     public function parses_crlf_surface(string $input, mixed $expected): void
@@ -217,5 +236,19 @@ class YamlCrlfLineBreaksTest extends TestCase
                 '1:4: Multi-line quoted scalars are not supported',
             ],
         ];
+    }
+
+    #[Test]
+    public function parses_multi_document_crlf_stream(): void
+    {
+        self::assertSame([['first' => 1], ['second' => 2]], Yaml::parseAll("--- first: 1\r\n---\r\nsecond: 2\r\n...\r\n"));
+    }
+
+    #[Test]
+    public function parses_multi_document_crlf_file(): void
+    {
+        file_put_contents($this->path, "--- first: 1\r\n---\r\nsecond: 2\r\n...\r\n");
+
+        self::assertSame([['first' => 1], ['second' => 2]], Yaml::parseAllFile($this->path));
     }
 }

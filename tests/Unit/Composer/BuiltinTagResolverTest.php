@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 
 use const INF;
 use const NAN;
+use const PHP_INT_MAX;
 
 class BuiltinTagResolverTest extends TestCase
 {
@@ -47,6 +48,10 @@ class BuiltinTagResolverTest extends TestCase
             'int_from_decimal_string' => ['tag:yaml.org,2002:int', '-42', -42],
             'int_from_hex_string' => ['tag:yaml.org,2002:int', '0x1F', 31],
             'int_from_octal_string' => ['tag:yaml.org,2002:int', '0o17', 15],
+            'int_hex_boundary_stays_int' => ['tag:yaml.org,2002:int', '0x7FFFFFFFFFFFFFFF', PHP_INT_MAX],
+            'int_fallback_huge_decimal' => ['tag:yaml.org,2002:int', '99999999999999999999', '99999999999999999999'],
+            'int_fallback_hex_overflow' => ['tag:yaml.org,2002:int', '0xFFFFFFFFFFFFFFFFFFFF', '0xFFFFFFFFFFFFFFFFFFFF'],
+            'int_fallback_octal_overflow' => ['tag:yaml.org,2002:int', '0o2000000000000000000000', '0o2000000000000000000000'],
             'float_from_float' => ['tag:yaml.org,2002:float', 1.5, 1.5],
             'float_from_int' => ['tag:yaml.org,2002:float', 2, 2.0],
             'float_from_string' => ['tag:yaml.org,2002:float', '-2.5e3', -2500.0],
