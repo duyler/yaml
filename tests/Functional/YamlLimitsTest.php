@@ -83,7 +83,7 @@ class YamlLimitsTest extends TestCase
     }
 
     #[Test]
-    public function billion_laughs_fixture_is_stopped_by_limit(): void
+    public function billion_laughs_fixture_parses_compactly_without_amplification(): void
     {
         $input = "a: &a [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n"
             . 'b: &b [' . str_repeat('*a, ', 9) . '*a]'
@@ -91,9 +91,14 @@ class YamlLimitsTest extends TestCase
             . "\nd: &d [" . str_repeat('*c, ', 9) . '*c]'
             . "\ne: [" . str_repeat('*d, ', 9) . '*d]';
 
-        $this->expectException(AliasLimitExceededException::class);
+        $result = Yaml::parse($input);
 
-        Yaml::parse($input);
+        self::assertCount(10, $result['a']);
+        self::assertCount(10, $result['b']);
+        self::assertCount(10, $result['e']);
+        self::assertSame($result['a'], $result['b'][0]);
+        self::assertSame($result['d'], $result['e'][0]);
+        self::assertSame(0, $result['e'][0][0][0][0][0]);
     }
 
     #[Test]

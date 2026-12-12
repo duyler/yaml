@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Duyler\Yaml\Test\Unit\Composer;
 
 use Duyler\Yaml\Exception\AliasCycleException;
-use Duyler\Yaml\Exception\AliasLimitExceededException;
 use Duyler\Yaml\Exception\DepthLimitExceededException;
 use Duyler\Yaml\Exception\DuplicateKeyException;
 use Duyler\Yaml\Exception\MergeSourceException;
@@ -197,16 +196,22 @@ class MergeKeysTest extends TestCase
     }
 
     #[Test]
-    public function alias_bomb_is_stopped_by_linear_deployment_limit(): void
+    public function alias_bomb_parses_compactly_without_amplification(): void
     {
         $input = "a: &a [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n"
             . 'b: &b [' . str_repeat('*a, ', 9) . '*a]'
             . "\nc: &c [" . str_repeat('*b, ', 9) . '*b]'
             . "\nd: &d [" . str_repeat('*c, ', 9) . '*c]'
             . "\ne: [" . str_repeat('*d, ', 9) . '*d]';
-        $this->expectException(AliasLimitExceededException::class);
 
-        $this->compose($input);
+        $result = $this->compose($input);
+
+        self::assertCount(10, $result['a']);
+        self::assertCount(10, $result['b']);
+        self::assertCount(10, $result['e']);
+        self::assertSame($result['a'], $result['b'][0]);
+        self::assertSame($result['d'], $result['e'][0]);
+        self::assertSame(0, $result['e'][0][0][0][0][0]);
     }
 
     #[Test]
