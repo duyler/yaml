@@ -74,6 +74,19 @@ class YamlParseTest extends TestCase
     }
 
     #[Test]
+    public function parses_single_trailing_comma_in_flow_collections(): void
+    {
+        self::assertSame(['a' => 1], Yaml::parse('{a: 1,}'));
+        self::assertSame([1, 2], Yaml::parse('[1, 2,]'));
+    }
+
+    #[Test]
+    public function accepts_del_c1_and_non_characters_silently(): void
+    {
+        self::assertSame(['a' => "\x7F\xC2\x80\xEF\xBF\xBE\xEF\xBF\xBF"], Yaml::parse("a: \"\x7F\xC2\x80\xEF\xBF\xBE\xEF\xBF\xBF\""));
+    }
+
+    #[Test]
     public function resolves_anchors_merge_and_tags_end_to_end(): void
     {
         $input = "base: &b {x: 1}\nmerged:\n  <<: *b\n  y: 2\ntagged: !!str 12";
