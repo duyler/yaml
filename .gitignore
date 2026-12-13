@@ -6,3 +6,4 @@ vendor/
 /coverage/
 .duyler/
 .DS_Store
+composer.lock
