@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-final class QaCrlfEdgeCasesTest extends TestCase
+final class CrlfEdgeCasesTest extends TestCase
 {
     #[Test]
     #[DataProvider('crlf_edge_inputs')]

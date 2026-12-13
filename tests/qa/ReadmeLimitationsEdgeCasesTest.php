@@ -15,7 +15,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
-final class QaReadmeLimitationsEdgeCasesTest extends TestCase
+final class ReadmeLimitationsEdgeCasesTest extends TestCase
 {
     #[Test]
     public function binary_tag_returns_raw_invalid_utf8_byte(): void

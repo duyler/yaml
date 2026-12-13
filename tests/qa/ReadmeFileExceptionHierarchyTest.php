@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 
 use function is_a;
 
-final class QaReadmeFileExceptionHierarchyTest extends TestCase
+final class ReadmeFileExceptionHierarchyTest extends TestCase
 {
     #[Test]
     #[DataProvider('file_level_exception_classes')]

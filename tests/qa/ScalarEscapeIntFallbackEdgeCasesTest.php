@@ -14,7 +14,7 @@ use const INF;
 use const PHP_INT_MAX;
 use const PHP_INT_MIN;
 
-final class QaScalarEscapeIntFallbackEdgeCasesTest extends TestCase
+final class ScalarEscapeIntFallbackEdgeCasesTest extends TestCase
 {
     #[Test]
     #[DataProvider('decimal_boundary_inputs')]

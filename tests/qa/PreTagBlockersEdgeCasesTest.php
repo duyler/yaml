@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 use function array_fill;
 use function is_array;
 
-final class QaPreTagBlockersEdgeCasesTest extends TestCase
+final class PreTagBlockersEdgeCasesTest extends TestCase
 {
     #[Test]
     public function handler_visit_budget_resets_per_tag_application(): void
