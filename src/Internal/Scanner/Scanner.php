@@ -21,7 +21,7 @@ use function substr;
 
 final class Scanner
 {
-    private const string PLAIN_STOP_CHARS = ":#-[]{}&*!|>\"'?,\t\n";
+    private const string PLAIN_STOP_CHARS = ":#-[]{}\"'?,\t\n";
     private const string CONTROL_CHARS = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0B\x0C\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F";
     private const string NAME_STOP_CHARS = " \t\n,[]{}";
     private const string DOCUMENT_START = '---';
@@ -597,8 +597,7 @@ final class Scanner
 
     private function isPlainBoundary(string $character): bool
     {
-        if ('"' === $character || "'" === $character || "&" === $character
-            || "*" === $character || "!" === $character || "|" === $character || ">" === $character) {
+        if ('"' === $character || "'" === $character) {
             return true;
         }
 

@@ -267,6 +267,23 @@ class YamlLimitsTest extends TestCase
     }
 
     #[Test]
+    public function compact_sequence_nesting_depth_above_limit_throws(): void
+    {
+        $input = str_repeat('- ', 300) . 'a';
+
+        $this->expectException(DepthLimitExceededException::class);
+
+        try {
+            Yaml::parse($input);
+            self::fail(DepthLimitExceededException::class . ' expected');
+        } catch (DepthLimitExceededException $exception) {
+            self::assertSame(1, $exception->lineNumber);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
     public function alias_chain_b2_l32_parses_within_budget(): void
     {
         $lines = ['n1: &n1 [x]'];

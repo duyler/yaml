@@ -375,4 +375,206 @@ class YamlParseTest extends TestCase
         self::assertSame([['a' => 1]], Yaml::parse("- &m\n  a: 1"));
         self::assertSame([[1]], Yaml::parse("- !!seq\n  - 1"));
     }
+
+    #[Test]
+    #[DataProvider('compact_collection_literals')]
+    public function compact_collections_parse_to_brief_literals(string $input, mixed $expected): void
+    {
+        self::assertSame($expected, Yaml::parse($input));
+    }
+
+    public static function compact_collection_literals(): array
+    {
+        return [
+            'compact_mapping_in_sequence_entry_value' => [
+                "a:\n  - key: value",
+                ['a' => [['key' => 'value']]],
+            ],
+            'compact_mapping_with_continuation_on_next_line' => [
+                "- name: x\n  in: query",
+                [['name' => 'x', 'in' => 'query']],
+            ],
+            'compact_nested_sequence' => [
+                '- - a',
+                [['a']],
+            ],
+            'compact_mapping_with_nested_block_value' => [
+                "- key:\n    nested: 1",
+                [['key' => ['nested' => 1]]],
+            ],
+            'compact_mapping_with_indentless_sequence_value' => [
+                "- key:\n  - a",
+                [['key' => ['a']]],
+            ],
+            'compact_sequence_with_inner_continuation' => [
+                "- - a\n  - b",
+                [['a', 'b']],
+            ],
+        ];
+    }
+
+    #[Test]
+    public function double_compact_sequence_parses(): void
+    {
+        self::assertSame([[['a']]], Yaml::parse('- - - a'));
+    }
+
+    #[Test]
+    #[DataProvider('indicator_char_literals')]
+    public function indicator_chars_parse_as_plain_content(string $input, mixed $expected): void
+    {
+        self::assertSame($expected, Yaml::parse($input));
+    }
+
+    public static function indicator_char_literals(): array
+    {
+        return [
+            'mime_type_value_with_asterisk' => [
+                'contentType: image/*',
+                ['contentType' => 'image/*'],
+            ],
+            'mime_type_key_with_empty_flow_mapping' => [
+                'application/*: {}',
+                ['application/*' => []],
+            ],
+            'ampersand_mid_value' => ['a: x&y', ['a' => 'x&y']],
+            'exclamation_mid_value' => ['a: x!y', ['a' => 'x!y']],
+            'pipe_mid_value' => ['a: x|y', ['a' => 'x|y']],
+            'greater_than_mid_value' => ['a: x>y', ['a' => 'x>y']],
+            'ampersand_mid_key' => ['a&b: c', ['a&b' => 'c']],
+            'asterisk_mid_key' => ['a*b: c', ['a*b' => 'c']],
+            'exclamation_mid_key' => ['a!b: c', ['a!b' => 'c']],
+            'pipe_mid_key' => ['a|b: c', ['a|b' => 'c']],
+            'greater_than_mid_key' => ['a>b: c', ['a>b' => 'c']],
+            'indicator_continuation_folds_to_space' => [
+                "a: x\n  * y",
+                ['a' => 'x * y'],
+            ],
+            'spaced_ampersand_mid_value' => ['a: b & c', ['a' => 'b & c']],
+        ];
+    }
+
+    #[Test]
+    public function anchor_on_compact_mapping_resolves_alias_to_mapping(): void
+    {
+        self::assertSame(
+            [['key' => 'v'], ['key' => 'v']],
+            Yaml::parse("- &a key: v\n- *a"),
+        );
+    }
+
+    #[Test]
+    public function collection_tag_on_compact_mapping_parses(): void
+    {
+        self::assertSame([['key' => 'v']], Yaml::parse('- !!map key: v'));
+    }
+
+    #[Test]
+    public function scalar_tag_on_compact_mapping_entry_reaches_first_key(): void
+    {
+        self::assertSame([['key' => 'v']], Yaml::parse('- !!str key: v'));
+    }
+
+    #[Test]
+    public function anchor_on_compact_sequence_parses(): void
+    {
+        self::assertSame([['b']], Yaml::parse('- &a - b'));
+    }
+
+    #[Test]
+    public function scalar_tag_on_compact_sequence_entry_throws_invalid_tag_value(): void
+    {
+        $this->expectException(InvalidTagValueException::class);
+
+        try {
+            Yaml::parse('- !!str - a');
+            self::fail(InvalidTagValueException::class . ' expected');
+        } catch (InvalidTagValueException $exception) {
+            self::assertSame('1:9: The "tag:yaml.org,2002:str" tag requires a scalar value', $exception->getMessage());
+            self::assertSame(1, $exception->lineNumber);
+            self::assertSame(9, $exception->column);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
+    public function own_line_scalar_tag_before_nested_mapping_throws_invalid_tag_value(): void
+    {
+        $this->expectException(InvalidTagValueException::class);
+
+        try {
+            Yaml::parse("x:\n  !!str\n  b: 1");
+            self::fail(InvalidTagValueException::class . ' expected');
+        } catch (InvalidTagValueException $exception) {
+            self::assertSame('3:3: The "tag:yaml.org,2002:str" tag requires a scalar value', $exception->getMessage());
+            self::assertSame(3, $exception->lineNumber);
+            self::assertSame(3, $exception->column);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
+    public function root_collection_tag_on_same_line_mapping_throws_invalid_tag_value(): void
+    {
+        $this->expectException(InvalidTagValueException::class);
+
+        try {
+            Yaml::parse('!!map a: 1');
+            self::fail(InvalidTagValueException::class . ' expected');
+        } catch (InvalidTagValueException $exception) {
+            self::assertSame('1:7: The "tag:yaml.org,2002:map" tag requires a collection value', $exception->getMessage());
+            self::assertSame(1, $exception->lineNumber);
+            self::assertSame(7, $exception->column);
+
+            throw $exception;
+        }
+    }
+
+    #[Test]
+    #[DataProvider('preserved_syntax_errors')]
+    public function facade_preserves_syntax_errors_with_coordinates(
+        string $input,
+        string $message,
+        int $line,
+        int $column,
+    ): void {
+        $this->expectException(SyntaxException::class);
+
+        try {
+            Yaml::parse($input);
+            self::fail(SyntaxException::class . ' expected');
+        } catch (SyntaxException $exception) {
+            self::assertSame($line . ':' . $column . ': ' . $message, $exception->getMessage());
+            self::assertSame($line, $exception->lineNumber);
+            self::assertSame($column, $exception->column);
+
+            throw $exception;
+        }
+    }
+
+    public static function preserved_syntax_errors(): array
+    {
+        return [
+            'empty_alias_name' => [
+                '* x',
+                'Alias name is empty',
+                1,
+                2,
+            ],
+            'sequence_entry_on_mapping_value_line' => [
+                'a: - x',
+                'Sequence entry is not allowed on a mapping value line',
+                1,
+                4,
+            ],
+            'unexpectedly_indented_root_mapping' => [
+                "a: 1\n  b: 2",
+                'Unexpected content after document root node',
+                2,
+                3,
+            ],
+        ];
+    }
 }

@@ -7,7 +7,6 @@ namespace Duyler\Yaml\Internal\Parser;
 use Duyler\Yaml\Exception\DepthLimitExceededException;
 use Duyler\Yaml\Exception\DirectiveException;
 use Duyler\Yaml\Exception\SyntaxException;
-use Duyler\Yaml\Exception\UnsupportedFeatureException;
 use Duyler\Yaml\Exception\VersionException;
 use Duyler\Yaml\Internal\Node\AliasNode;
 use Duyler\Yaml\Internal\Node\DocumentNode;
@@ -486,9 +485,22 @@ final class Parser
         }
         $next = $this->current();
         if ($next->position->line === $entryToken->position->line) {
-            if (TokenType::SequenceEntry === $next->type
-                || (TokenType::Scalar === $next->type && $this->isMappingKey($next))) {
-                throw $this->compactCollectionError($entryToken);
+            if (TokenType::SequenceEntry === $next->type) {
+                $this->enterNode();
+                try {
+                    return $this->parseSequence($this->zeroColumn($next));
+                } finally {
+                    $this->leaveNode();
+                }
+            }
+            if (TokenType::Scalar === $next->type && $this->isMappingKey($next)) {
+                $tagOnMapping = null !== $this->pendingTag && $this->isCollectionOrLocalTag($this->pendingTag);
+                $this->enterNode();
+                try {
+                    return $this->parseMapping($this->zeroColumn($next), tagOnMapping: $tagOnMapping);
+                } finally {
+                    $this->leaveNode();
+                }
             }
             if (TokenType::ComplexKeyIndicator === $next->type) {
                 throw new SyntaxException(
@@ -862,15 +874,6 @@ final class Parser
     private function leaveNode(): void
     {
         $this->depth--;
-    }
-
-    private function compactCollectionError(Token $entryToken): UnsupportedFeatureException
-    {
-        return new UnsupportedFeatureException(
-            message: 'Compact nested collections are not supported',
-            lineNumber: $entryToken->position->line,
-            column: $entryToken->position->column,
-        );
     }
 
     private function trailingCommaError(Token $commaToken): SyntaxException

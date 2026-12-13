@@ -312,6 +312,75 @@ class ScannerTest extends TestCase
                 "a: |\n  x\n  ",
                 [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', "x\n", 1, 4]],
             ],
+            'plain_scalar_with_ampersand_mid_value' => [
+                'a: b&c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b&c', 1, 4]],
+            ],
+            'plain_scalar_with_asterisk_mid_value' => [
+                'a: b*c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b*c', 1, 4]],
+            ],
+            'plain_scalar_with_exclamation_mid_value' => [
+                'a: b!c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b!c', 1, 4]],
+            ],
+            'plain_scalar_with_pipe_mid_value' => [
+                'a: b|c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b|c', 1, 4]],
+            ],
+            'plain_scalar_with_greater_than_mid_value' => [
+                'a: b>c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b>c', 1, 4]],
+            ],
+            'mapping_key_with_ampersand_mid_word' => [
+                'a&b: c',
+                [['Scalar', 'a&b', 1, 1], ['MappingValue', ':', 1, 4], ['Scalar', 'c', 1, 6]],
+            ],
+            'mapping_key_with_asterisk_mid_word' => [
+                'a*b: c',
+                [['Scalar', 'a*b', 1, 1], ['MappingValue', ':', 1, 4], ['Scalar', 'c', 1, 6]],
+            ],
+            'mapping_key_with_exclamation_mid_word' => [
+                'a!b: c',
+                [['Scalar', 'a!b', 1, 1], ['MappingValue', ':', 1, 4], ['Scalar', 'c', 1, 6]],
+            ],
+            'mapping_key_with_pipe_mid_word' => [
+                'a|b: c',
+                [['Scalar', 'a|b', 1, 1], ['MappingValue', ':', 1, 4], ['Scalar', 'c', 1, 6]],
+            ],
+            'mapping_key_with_greater_than_mid_word' => [
+                'a>b: c',
+                [['Scalar', 'a>b', 1, 1], ['MappingValue', ':', 1, 4], ['Scalar', 'c', 1, 6]],
+            ],
+            'mime_type_value_with_asterisk' => [
+                'contentType: image/*',
+                [['Scalar', 'contentType', 1, 1], ['MappingValue', ':', 1, 12], ['Scalar', 'image/*', 1, 14]],
+            ],
+            'mime_type_key_with_asterisk_before_colon' => [
+                'application/*: {}',
+                [['Scalar', 'application/*', 1, 1], ['MappingValue', ':', 1, 14], ['FlowMappingStart', '{', 1, 16], ['FlowMappingEnd', '}', 1, 17]],
+            ],
+            'plain_scalar_with_spaced_ampersand_mid_value' => [
+                'a: b & c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b & c', 1, 4]],
+            ],
+            'plain_scalar_with_spaced_pipe_mid_value' => [
+                'a: b | c',
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'b | c', 1, 4]],
+            ],
+            'plain_scalar_with_colon_asterisk_without_blank' => ['a:*b', [['Scalar', 'a:*b', 1, 1]]],
+            'anchor_char_inside_flow_plain_is_content' => [
+                '[a &b]',
+                [['FlowSequenceStart', '[', 1, 1], ['Scalar', 'a &b', 1, 2], ['FlowSequenceEnd', ']', 1, 6]],
+            ],
+            'multiline_plain_scalar_folds_indicator_continuation_to_space' => [
+                "a: x\n  * y",
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'x * y', 1, 4]],
+            ],
+            'multiline_plain_scalar_appends_alias_like_continuation' => [
+                "a: x\n  *b",
+                [['Scalar', 'a', 1, 1], ['MappingValue', ':', 1, 2], ['Scalar', 'x *b', 1, 4]],
+            ],
         ];
     }
 
