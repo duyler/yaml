@@ -128,17 +128,7 @@ and the exception or result produced by the current release.
    Duyler\Yaml\Exception\UnsupportedFeatureException: 1:4: Multi-line quoted scalars are not supported
    ```
 
-3. **Compact nested block collections are not supported.**
-
-   ```yaml
-   - - a
-   ```
-
-   ```text
-   Duyler\Yaml\Exception\UnsupportedFeatureException: 1:1: Compact nested collections are not supported
-   ```
-
-4. **Tags expanded by a `%TAG` directive are not dispatched to tag handlers.**
+3. **Tags expanded by a `%TAG` directive are not dispatched to tag handlers.**
    Handler dispatch works by the raw `!` prefix only:
 
    ```yaml
@@ -153,7 +143,7 @@ and the exception or result produced by the current release.
    Workaround: use the raw `!` form and register the handler under that name
    (`!thing 42` with `tagHandlers: ['!thing' => $handler]` resolves normally).
 
-5. **A single trailing comma in flow collections is accepted** — a deliberate
+4. **A single trailing comma in flow collections is accepted** — a deliberate
    extension with parity with Symfony Yaml. `{a: 1,}` parses to
    `['a' => 1]` and `[1, 2,]` to `[1, 2]`; empty slots remain errors:
 
@@ -162,7 +152,7 @@ and the exception or result produced by the current release.
    Yaml::parse('[1,,]')  → SyntaxException: 1:3: Trailing comma in flow collection
    ```
 
-6. **The c-printable check is partial** (parity with Symfony Yaml): DEL (U+007F),
+5. **The c-printable check is partial** (parity with Symfony Yaml): DEL (U+007F),
    C1 controls (U+0080–U+009F) and non-characters U+FFFE/U+FFFF are accepted
    silently.
 
@@ -171,7 +161,7 @@ and the exception or result produced by the current release.
    // parsed silently; value bytes: 7f c2 80 ef bf be ef bf bf
    ```
 
-7. **An anchor written on the key line of a nested mapping is captured by the
+6. **An anchor written on the key line of a nested mapping is captured by the
    mapping, and an alias to that anchor expands to the mapping instead of the
    key.** Symfony Yaml fails loud on the same input
    (`Reference "k1" does not exist`):
@@ -184,7 +174,7 @@ and the exception or result produced by the current release.
    ['top1' => ['key1' => 'one'], 'use' => ['key1' => 'one']]
    ```
 
-8. **Node properties separated from their node by empty lines are applied
+7. **Node properties separated from their node by empty lines are applied
    silently.** YAML 1.2.2 requires an error when blank lines stand between
    properties and the node they annotate:
 
@@ -198,7 +188,7 @@ and the exception or result produced by the current release.
    'bar'
    ```
 
-9. **A scalar built-in tag written on its own line before a block mapping is
+8. **A scalar built-in tag written on its own line before a block mapping is
    dropped, and the first key keeps its string form.** With the tag below,
    the key stays the string `'true'`; without the tag the same input produces
    the integer key `1`. In value position the same tag throws instead:
@@ -219,7 +209,7 @@ and the exception or result produced by the current release.
    Duyler\Yaml\Exception\InvalidTagValueException: 3:3: The "tag:yaml.org,2002:str" tag requires a scalar value
    ```
 
-10. **Node properties written before an alias are dropped silently.** The
+9. **Node properties written before an alias are dropped silently.** The
     `!!str` tag below is ignored and the alias expands to the anchored value;
     Symfony Yaml parses the same input into the literal string `'*x'`:
 
@@ -233,10 +223,10 @@ and the exception or result produced by the current release.
 
 ### By design
 
-11. **`!!binary` returns raw bytes**, including invalid UTF-8:
+10. **`!!binary` returns raw bytes**, including invalid UTF-8:
     `Yaml::parse('!!binary gA==')` returns the one-byte string `"\x80"`.
 
-12. **`parseFile` is built for local filesystem paths.** Stream wrappers
+11. **`parseFile` is built for local filesystem paths.** Stream wrappers
     without `stat()` support (`http://…`, `php://filter/…`, `data://…`) are
     rejected up front with `FileNotFoundException`; the check is `is_file()`,
     so stat-capable wrappers registered by the host application — and `ftp://`
@@ -245,7 +235,7 @@ and the exception or result produced by the current release.
     the `is_file` check and the read is inherent to the API); the file size is
     not limited.
 
-13. **On CR-only input (no LF bytes) error coordinates are reported for line 1
+12. **On CR-only input (no LF bytes) error coordinates are reported for line 1
     with a byte column counted from the start of the file.** The input is still
     guaranteed to be rejected — only the diagnostic location is imprecise; a
     fix is planned for 1.x:
@@ -255,7 +245,7 @@ and the exception or result produced by the current release.
     // InvalidEncodingException: 1:9: Invalid UTF-8 input  (same input with LF: 2:4)
     ```
 
-14. **Mapping keys follow the native PHP array key rules.** Boolean keys
+13. **Mapping keys follow the native PHP array key rules.** Boolean keys
     become integers (`true: x` gives the key `1`), `null` becomes the empty
     string (`~: 1` gives the key `''`), and float keys are truncated to
     integers (`1.5: x` gives the key `1`). Two keys of different types that
@@ -269,9 +259,9 @@ and the exception or result produced by the current release.
     Duyler\Yaml\Exception\DuplicateKeyException: 2:1: Duplicate mapping key
     ```
 
-15. **`tagHandlers` keys match the raw `!` form of the tag only.** Tags
+14. **`tagHandlers` keys match the raw `!` form of the tag only.** Tags
     expanded by a `%TAG` directive never reach a handler and stay
-    `UnsupportedTagException` (see deviation 4); the verbatim form `!<…>`
+    `UnsupportedTagException` (see deviation 3); the verbatim form `!<…>`
     matches the handler key literally:
 
     ```php
@@ -282,7 +272,7 @@ and the exception or result produced by the current release.
     42
     ```
 
-16. **A tag handler result is shared between alias expansions.** The first
+15. **A tag handler result is shared between alias expansions.** The first
     alias expansion of an anchored tagged node composes the handler result
     once and caches it; every further alias expansion of that anchor receives
     the same value — for object results the very same instance — while the
@@ -292,7 +282,7 @@ and the exception or result produced by the current release.
     handler result is bounded: a result needing more than 1,048,576 node
     visits throws `HandlerResultLimitExceededException`.
 
-17. **File errors are not `ParseException`s.** `FileNotFoundException` and
+16. **File errors are not `ParseException`s.** `FileNotFoundException` and
     `FileNotReadableException` extend `YamlException` directly, so a
     `catch (ParseException)` block misses file-level failures —
     `catch (YamlException)` is the complete safeguard (see

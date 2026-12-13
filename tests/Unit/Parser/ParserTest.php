@@ -8,7 +8,6 @@ use Duyler\Yaml\Exception\DepthLimitExceededException;
 use Duyler\Yaml\Exception\DirectiveException;
 use Duyler\Yaml\Exception\ParseException;
 use Duyler\Yaml\Exception\SyntaxException;
-use Duyler\Yaml\Exception\UnsupportedFeatureException;
 use Duyler\Yaml\Internal\Node\AliasNode;
 use Duyler\Yaml\Internal\Node\DocumentNode;
 use Duyler\Yaml\Internal\Node\MappingNode;
@@ -316,6 +315,129 @@ class ParserTest extends TestCase
                         ['scalar', 'y', 'Plain', 2, 5, null, null, null, null]],
                     ['scalar', 'z', 'Plain', 3, 3, null, null, null, null]]]],
             ],
+            'compact_sequence_entries' => [
+                '- - a',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['seq', 1, 3, null, null,
+                        ['scalar', 'a', 'Plain', 1, 5, null, null, null, null]]]]],
+            ],
+            'compact_mapping_in_sequence_entry' => [
+                '- k: v',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 3, null, null,
+                        ['scalar', 'k', 'Plain', 1, 3, null, null, null, null],
+                        ['scalar', 'v', 'Plain', 1, 6, null, null, null, null]]]]],
+            ],
+            'compact_mapping_in_second_entry' => [
+                "- x\n- y: 1",
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['scalar', 'x', 'Plain', 1, 3, null, null, null, null],
+                    ['map', 2, 3, null, null,
+                        ['scalar', 'y', 'Plain', 2, 3, null, null, null, null],
+                        ['scalar', '1', 'Plain', 2, 6, null, null, null, null]]]]],
+            ],
+            'compact_mapping_with_continuation_on_next_line' => [
+                "- name: x\n  in: query",
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 3, null, null,
+                        ['scalar', 'name', 'Plain', 1, 3, null, null, null, null],
+                        ['scalar', 'x', 'Plain', 1, 9, null, null, null, null],
+                        ['scalar', 'in', 'Plain', 2, 3, null, null, null, null],
+                        ['scalar', 'query', 'Plain', 2, 7, null, null, null, null]]]]],
+            ],
+            'double_compact_sequence' => [
+                '- - - a',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['seq', 1, 3, null, null,
+                        ['seq', 1, 5, null, null,
+                            ['scalar', 'a', 'Plain', 1, 7, null, null, null, null]]]]]],
+            ],
+            'compact_mapping_with_nested_block_value' => [
+                "- key:\n    nested: 1",
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 3, null, null,
+                        ['scalar', 'key', 'Plain', 1, 3, null, null, null, null],
+                        ['map', 2, 5, null, null,
+                            ['scalar', 'nested', 'Plain', 2, 5, null, null, null, null],
+                            ['scalar', '1', 'Plain', 2, 13, null, null, null, null]]]]]],
+            ],
+            'compact_mapping_with_indentless_sequence_value' => [
+                "- key:\n  - a",
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 3, null, null,
+                        ['scalar', 'key', 'Plain', 1, 3, null, null, null, null],
+                        ['seq', 2, 3, null, null,
+                            ['scalar', 'a', 'Plain', 2, 5, null, null, null, null]]]]]],
+            ],
+            'compact_sequence_with_inner_continuation' => [
+                "- - a\n  - b",
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['seq', 1, 3, null, null,
+                        ['scalar', 'a', 'Plain', 1, 5, null, null, null, null],
+                        ['scalar', 'b', 'Plain', 2, 5, null, null, null, null]]]]],
+            ],
+            'indentless_sequence_with_compact_mapping' => [
+                "a:\n- k: v\n  in: q",
+                [['doc', 1, 1, ['map', 1, 1, null, null,
+                    ['scalar', 'a', 'Plain', 1, 1, null, null, null, null],
+                    ['seq', 2, 1, null, null,
+                        ['map', 2, 3, null, null,
+                            ['scalar', 'k', 'Plain', 2, 3, null, null, null, null],
+                            ['scalar', 'v', 'Plain', 2, 6, null, null, null, null],
+                            ['scalar', 'in', 'Plain', 3, 3, null, null, null, null],
+                            ['scalar', 'q', 'Plain', 3, 7, null, null, null, null]]]]]],
+            ],
+            'compact_mapping_with_anchor' => [
+                '- &a k: v',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 6, null, 'a',
+                        ['scalar', 'k', 'Plain', 1, 6, null, null, null, null],
+                        ['scalar', 'v', 'Plain', 1, 9, null, null, null, null]]]]],
+            ],
+            'compact_mapping_with_collection_tag' => [
+                '- !!map k: v',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 9, 'tag:yaml.org,2002:map', null,
+                        ['scalar', 'k', 'Plain', 1, 9, null, null, null, null],
+                        ['scalar', 'v', 'Plain', 1, 12, null, null, null, null]]]]],
+            ],
+            'compact_mapping_with_local_tag' => [
+                '- !local k: v',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 10, '!local', null,
+                        ['scalar', 'k', 'Plain', 1, 10, null, null, null, null],
+                        ['scalar', 'v', 'Plain', 1, 13, null, null, null, null]]]]],
+            ],
+            'compact_mapping_with_scalar_tag_on_first_key' => [
+                '- !!str k: v',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['map', 1, 9, null, null,
+                        ['scalar', 'k', 'Plain', 1, 9, 'tag:yaml.org,2002:str', null, null, null],
+                        ['scalar', 'v', 'Plain', 1, 12, null, null, null, null]]]]],
+            ],
+            'compact_sequence_with_anchor' => [
+                '- &a - b',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['seq', 1, 6, null, 'a',
+                        ['scalar', 'b', 'Plain', 1, 8, null, null, null, null]]]]],
+            ],
+            'compact_sequence_with_scalar_tag' => [
+                '- !!str - a',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['seq', 1, 9, 'tag:yaml.org,2002:str', null,
+                        ['scalar', 'a', 'Plain', 1, 11, null, null, null, null]]]]],
+            ],
+            'compact_sequence_with_collection_tag' => [
+                '- !!seq - a',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['seq', 1, 9, 'tag:yaml.org,2002:seq', null,
+                        ['scalar', 'a', 'Plain', 1, 11, null, null, null, null]]]]],
+            ],
+            'alias_as_compact_sequence_entry' => [
+                '- *a',
+                [['doc', 1, 1, ['seq', 1, 1, null, null,
+                    ['alias', 'a', 1, 3]]]],
+            ],
         ];
     }
 
@@ -345,27 +467,6 @@ class ParserTest extends TestCase
     public static function parse_errors(): array
     {
         return [
-            'compact_sequence_entries' => [
-                '- - a',
-                UnsupportedFeatureException::class,
-                'Compact nested collections are not supported',
-                1,
-                1,
-            ],
-            'compact_mapping_in_sequence_entry' => [
-                '- k: v',
-                UnsupportedFeatureException::class,
-                'Compact nested collections are not supported',
-                1,
-                1,
-            ],
-            'compact_mapping_in_second_entry' => [
-                "- x\n- y: 1",
-                UnsupportedFeatureException::class,
-                'Compact nested collections are not supported',
-                2,
-                1,
-            ],
             'explicit_complex_key' => [
                 '? key',
                 SyntaxException::class,
@@ -498,6 +599,27 @@ class ParserTest extends TestCase
                 'Unexpected content after document root node',
                 3,
                 1,
+            ],
+            'compact_mapping_skewed_continuation' => [
+                "- k: foo\n   in: q",
+                SyntaxException::class,
+                'Unexpected content after document root node',
+                2,
+                4,
+            ],
+            'compact_mapping_skewed_second_key' => [
+                "- a: 1\n   b: 2",
+                SyntaxException::class,
+                'Unexpected content after document root node',
+                2,
+                4,
+            ],
+            'sequence_entry_with_bare_mapping_value' => [
+                '- : v',
+                SyntaxException::class,
+                'Unexpected token',
+                1,
+                3,
             ],
         ];
     }
